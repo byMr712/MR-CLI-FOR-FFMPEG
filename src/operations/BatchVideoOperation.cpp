@@ -144,14 +144,47 @@ void BatchVideoOperation::execute() {
         string inPath = files[i];
         string fileName = fs::u8path(inPath).filename().u8string();
 
-        // Check if we can run continuous parallel conveyor
-        auto canAutoProcess = [&](const string& filePath) -> bool {
+        // Helper: case-insensitive canonical path equality to avoid output collisions
+        auto pathsSame = [](const string& a, const string& b) -> bool {
+            if (a.empty() || b.empty()) return false;
+            wstring wa = StringUtil::utf8ToWstring(a);
+            wstring wb = StringUtil::utf8ToWstring(b);
+            if (_wcsicmp(wa.c_str(), wb.c_str()) == 0) return true;
+            error_code ec1, ec2;
+            auto ca = fs::weakly_canonical(fs::u8path(a), ec1);
+            auto cb = fs::weakly_canonical(fs::u8path(b), ec2);
+            return !ec1 && !ec2 && ca == cb;
+        };
+
+        auto getSubtitleArgs = [&](const string& fmt) -> string {
+            bool isMp4Family = (fmt.find("MP4") != string::npos ||
+                                fmt.find("MOV") != string::npos ||
+                                fmt.find("M4V") != string::npos);
+            if (!isMp4Family) return "";
+            if (cfg.subtitleAction == "convert") return " -c:s mov_text";
+            if (cfg.subtitleAction == "drop") return " -sn";
+            return "";
+        };
+
+        // Check if we can run continuous parallel conveyor for this file
+        auto canAutoProcess = [&](const string& filePath, PairFingerprint* outFp = nullptr) -> bool {
             bool videoLocked = batchVideoPref.hasPreference;
             bool audioLocked = batchAudioPref.hasPreference;
             bool subsLocked = (forceSubAction != -1) || (cfg.subtitleAction != "ask");
             bool encLocked = (forceMode != -1);
             auto fp = PairProcessingService::buildFingerprint(filePath, videoLocked, audioLocked, subsLocked, encLocked, cfg, ctx.ffprobeService, ctx.hardware);
-            return !fp.needsQuestion;
+            if (outFp) *outFp = fp;
+            if (fp.needsQuestion) return false;
+            if (fp.complexSubs && cfg.subtitleAction == "burn") return false;
+            if (batchVideoPref.hasPreference) {
+                auto vTracks = ctx.ffprobeService.getVideoTracks(filePath);
+                if (ctx.ffprobeService.matchVideoPreference(vTracks, batchVideoPref) == -1) return false;
+            }
+            if (batchAudioPref.hasPreference) {
+                auto aTracks = ctx.ffprobeService.getAudioTracks(filePath);
+                if (ctx.ffprobeService.matchAudioPreference(aTracks, batchAudioPref) == -1) return false;
+            }
+            return true;
         };
 
         auto buildSlotCmd = [&](const string& filePath, const string& writePath) -> wstring {
@@ -161,14 +194,12 @@ void BatchVideoOperation::execute() {
                 int matchIdx = ctx.ffprobeService.matchVideoPreference(vTracks, batchVideoPref);
                 if (matchIdx == 9999) videoMapArg = " -map 0:v";
                 else if (matchIdx >= 0) videoMapArg = " -map 0:v:" + to_string(matchIdx);
-                else videoMapArg = " -map 0:v:0";
             }
             if (batchAudioPref.hasPreference) {
                 auto aTracks = ctx.ffprobeService.getAudioTracks(filePath);
                 int matchIdx = ctx.ffprobeService.matchAudioPreference(aTracks, batchAudioPref);
                 if (matchIdx == 9999) audioMapArg = " -map 0:a";
                 else if (matchIdx >= 0) audioMapArg = " -map 0:a:" + to_string(matchIdx);
-                else audioMapArg = " -map 0:a:0";
             }
             string streamMapArg = FfprobeService::buildStreamMapArgs(videoMapArg, audioMapArg);
 
@@ -182,6 +213,8 @@ void BatchVideoOperation::execute() {
             cmd += L" " + StringUtil::utf8ToWstring(FfmpegCommandBuilder::getVideoPresetArgs(cfg.preset, cfg.accelMode, cfg.hybridGpuChoice, cfg.outputFormat));
             cmd += L" " + StringUtil::utf8ToWstring(FfmpegCommandBuilder::getVideoQualityArgs(cfg.crfValue, cfg.accelMode, cfg.hybridGpuChoice, cfg.outputFormat));
             cmd += L" " + StringUtil::utf8ToWstring(FfmpegCommandBuilder::getAudioCodecArgs(batchAudioCodec.empty() ? cfg.audioCodec : batchAudioCodec, cfg.audioBitrate, cfg.outputFormat));
+            string subArgs = getSubtitleArgs(cfg.outputFormat);
+            if (!subArgs.empty()) cmd += StringUtil::utf8ToWstring(subArgs);
             if (!cfg.customFfmpegArgs.empty()) cmd += L" " + StringUtil::utf8ToWstring(cfg.customFfmpegArgs);
             if (!cfg.keepMetadata) cmd += L" -map_metadata -1";
             cmd += L" -y";
@@ -197,14 +230,19 @@ void BatchVideoOperation::execute() {
             bool active = false;
         };
 
-        bool canConvey = cfg.parallelBatch && (forceMode == -1) && (forceSubAction == -1) && forcedFormat.empty() &&
-                         (i + 1 < files.size()) && canAutoProcess(inPath) && canAutoProcess(files[i + 1]);
+        PairFingerprint fp1, fp2;
+        string outPath1, outPath2;
+        bool canConvey = false;
+        if (cfg.parallelBatch && (forceMode == -1) && (forceSubAction == -1) && forcedFormat.empty() && (i + 1 < files.size())) {
+            if (canAutoProcess(inPath, &fp1) && canAutoProcess(files[i + 1], &fp2) && (fp1 == fp2)) {
+                outPath1 = FfmpegCommandBuilder::buildOutputPath(inPath, cfg.outputPath, deleteOrig, cfg.outputFormat, "_compressed");
+                outPath2 = FfmpegCommandBuilder::buildOutputPath(files[i + 1], cfg.outputPath, deleteOrig, cfg.outputFormat, "_compressed");
+                canConvey = !pathsSame(outPath1, outPath2);
+            }
+        }
 
         if (canConvey) {
-            PairProcessingService::printVerdict(true, true, true);
-
             PipelineSlot slot1, slot2;
-            string outPath1 = FfmpegCommandBuilder::buildOutputPath(inPath, cfg.outputPath, deleteOrig, cfg.outputFormat, "_compressed");
             slot1.target = FfmpegCommandBuilder::prepareTarget(outPath1, {inPath});
             slot1.inPath = inPath;
             slot1.fileIdx = i;
@@ -214,7 +252,6 @@ void BatchVideoOperation::execute() {
 
             string path2 = files[i + 1];
             string name2 = fs::u8path(path2).filename().u8string();
-            string outPath2 = FfmpegCommandBuilder::buildOutputPath(path2, cfg.outputPath, deleteOrig, cfg.outputFormat, "_compressed");
             slot2.target = FfmpegCommandBuilder::prepareTarget(outPath2, {path2});
             slot2.inPath = path2;
             slot2.fileIdx = i + 1;
@@ -223,6 +260,7 @@ void BatchVideoOperation::execute() {
             slot2.active = PairProcessingService::spawnJob(slot2.job, cmd2, name2, dur2);
 
             if (slot1.active && slot2.active) {
+                PairProcessingService::printVerdict(true, true, true);
                 Console::printColor("----------------------------------------", Console::Color::CYAN);
                 Console::printColor(TR("Processing video ", "Обработка видео ") + to_string(i + 1) + "/" + to_string(files.size()) + ": " + fileName, Console::Color::CYAN);
                 Console::printColor(TR("Processing video ", "Обработка видео ") + to_string(i + 2) + "/" + to_string(files.size()) + ": " + name2, Console::Color::CYAN);
@@ -267,24 +305,26 @@ void BatchVideoOperation::execute() {
                         }
 
                         if (nextFileIdx < files.size() && canAutoProcess(files[nextFileIdx])) {
-                            size_t curIdx = nextFileIdx++;
-                            string curPath = files[curIdx];
-                            string curName = fs::u8path(curPath).filename().u8string();
-                            double curDur = ctx.ffprobeService.getMediaDuration(curPath);
-                            string curOut = FfmpegCommandBuilder::buildOutputPath(curPath, cfg.outputPath, deleteOrig, cfg.outputFormat, "_compressed");
-                            slot1.target = FfmpegCommandBuilder::prepareTarget(curOut, {curPath});
-                            slot1.inPath = curPath;
-                            slot1.fileIdx = curIdx;
-                            wstring curCmd = buildSlotCmd(curPath, slot1.target.writePath);
-                            if (PairProcessingService::spawnJob(slot1.job, curCmd, curName, curDur)) {
-                                slot1.active = true;
-                                Console::printColor("----------------------------------------", Console::Color::CYAN);
-                                Console::printColor(TR("Processing video ", "Обработка видео ") + to_string(curIdx + 1) + "/" + to_string(files.size()) + ": " + curName, Console::Color::CYAN);
-                                Console::printColor("----------------------------------------", Console::Color::CYAN);
-                            } else {
-                                FfmpegCommandBuilder::finalizeTarget(slot1.target, false);
-                                slot1.inPath.clear();
-                                fail++;
+                            string nextOut = FfmpegCommandBuilder::buildOutputPath(files[nextFileIdx], cfg.outputPath, deleteOrig, cfg.outputFormat, "_compressed");
+                            if (!slot2.active || !pathsSame(nextOut, slot2.target.targetPath)) {
+                                size_t curIdx = nextFileIdx++;
+                                string curPath = files[curIdx];
+                                string curName = fs::u8path(curPath).filename().u8string();
+                                double curDur = ctx.ffprobeService.getMediaDuration(curPath);
+                                slot1.target = FfmpegCommandBuilder::prepareTarget(nextOut, {curPath});
+                                slot1.inPath = curPath;
+                                slot1.fileIdx = curIdx;
+                                wstring curCmd = buildSlotCmd(curPath, slot1.target.writePath);
+                                if (PairProcessingService::spawnJob(slot1.job, curCmd, curName, curDur)) {
+                                    slot1.active = true;
+                                    Console::printColor("----------------------------------------", Console::Color::CYAN);
+                                    Console::printColor(TR("Processing video ", "Обработка видео ") + to_string(curIdx + 1) + "/" + to_string(files.size()) + ": " + curName, Console::Color::CYAN);
+                                    Console::printColor("----------------------------------------", Console::Color::CYAN);
+                                } else {
+                                    FfmpegCommandBuilder::finalizeTarget(slot1.target, false);
+                                    slot1.inPath.clear();
+                                    fail++;
+                                }
                             }
                         }
                     }
@@ -309,24 +349,26 @@ void BatchVideoOperation::execute() {
                         }
 
                         if (nextFileIdx < files.size() && canAutoProcess(files[nextFileIdx])) {
-                            size_t curIdx = nextFileIdx++;
-                            string curPath = files[curIdx];
-                            string curName = fs::u8path(curPath).filename().u8string();
-                            double curDur = ctx.ffprobeService.getMediaDuration(curPath);
-                            string curOut = FfmpegCommandBuilder::buildOutputPath(curPath, cfg.outputPath, deleteOrig, cfg.outputFormat, "_compressed");
-                            slot2.target = FfmpegCommandBuilder::prepareTarget(curOut, {curPath});
-                            slot2.inPath = curPath;
-                            slot2.fileIdx = curIdx;
-                            wstring curCmd = buildSlotCmd(curPath, slot2.target.writePath);
-                            if (PairProcessingService::spawnJob(slot2.job, curCmd, curName, curDur)) {
-                                slot2.active = true;
-                                Console::printColor("----------------------------------------", Console::Color::CYAN);
-                                Console::printColor(TR("Processing video ", "Обработка видео ") + to_string(curIdx + 1) + "/" + to_string(files.size()) + ": " + curName, Console::Color::CYAN);
-                                Console::printColor("----------------------------------------", Console::Color::CYAN);
-                            } else {
-                                FfmpegCommandBuilder::finalizeTarget(slot2.target, false);
-                                slot2.inPath.clear();
-                                fail++;
+                            string nextOut = FfmpegCommandBuilder::buildOutputPath(files[nextFileIdx], cfg.outputPath, deleteOrig, cfg.outputFormat, "_compressed");
+                            if (!slot1.active || !pathsSame(nextOut, slot1.target.targetPath)) {
+                                size_t curIdx = nextFileIdx++;
+                                string curPath = files[curIdx];
+                                string curName = fs::u8path(curPath).filename().u8string();
+                                double curDur = ctx.ffprobeService.getMediaDuration(curPath);
+                                slot2.target = FfmpegCommandBuilder::prepareTarget(nextOut, {curPath});
+                                slot2.inPath = curPath;
+                                slot2.fileIdx = curIdx;
+                                wstring curCmd = buildSlotCmd(curPath, slot2.target.writePath);
+                                if (PairProcessingService::spawnJob(slot2.job, curCmd, curName, curDur)) {
+                                    slot2.active = true;
+                                    Console::printColor("----------------------------------------", Console::Color::CYAN);
+                                    Console::printColor(TR("Processing video ", "Обработка видео ") + to_string(curIdx + 1) + "/" + to_string(files.size()) + ": " + curName, Console::Color::CYAN);
+                                    Console::printColor("----------------------------------------", Console::Color::CYAN);
+                                } else {
+                                    FfmpegCommandBuilder::finalizeTarget(slot2.target, false);
+                                    slot2.inPath.clear();
+                                    fail++;
+                                }
                             }
                         }
                     }
@@ -387,10 +429,12 @@ void BatchVideoOperation::execute() {
             }
 
             if (slot1.active) {
+                if (slot1.job.running) { TerminateProcess(slot1.job.pi.hProcess, 1); WaitForSingleObject(slot1.job.pi.hProcess, 5000); }
                 FfmpegCommandBuilder::finalizeTarget(slot1.target, false);
                 PairProcessingService::releaseJob(slot1.job);
             }
             if (slot2.active) {
+                if (slot2.job.running) { TerminateProcess(slot2.job.pi.hProcess, 1); WaitForSingleObject(slot2.job.pi.hProcess, 5000); }
                 FfmpegCommandBuilder::finalizeTarget(slot2.target, false);
                 PairProcessingService::releaseJob(slot2.job);
             }
@@ -511,6 +555,8 @@ void BatchVideoOperation::execute() {
         cmd += L" " + StringUtil::utf8ToWstring(FfmpegCommandBuilder::getVideoQualityArgs(cfg.crfValue, effectiveMode, cfg.hybridGpuChoice, currentFmt, useCPU));
         cmd += L" " + StringUtil::utf8ToWstring(FfmpegCommandBuilder::getAudioCodecArgs(batchAudioCodec.empty() ? cfg.audioCodec : batchAudioCodec, cfg.audioBitrate, currentFmt));
 
+        string subArgs = getSubtitleArgs(currentFmt);
+        if (!subArgs.empty()) cmd += StringUtil::utf8ToWstring(subArgs);
         if (!cfg.customFfmpegArgs.empty()) cmd += L" " + StringUtil::utf8ToWstring(cfg.customFfmpegArgs);
         if (!cfg.keepMetadata) cmd += L" -map_metadata -1";
         cmd += L" -y";
