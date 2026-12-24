@@ -176,6 +176,8 @@ void BatchVideoOperation::execute() {
             cmd += L" -nostdin";
             cmd += L" -i \"" + StringUtil::utf8ToWstring(PathProvider::getSafeFFmpegPath(filePath)) + L"\"";
             if (!streamMapArg.empty()) cmd += StringUtil::utf8ToWstring(streamMapArg);
+            string vf = FfmpegCommandBuilder::buildVideoFilterSpec(filePath, ctx.ffprobeService, cfg.outputResolution);
+            if (!vf.empty()) cmd += L" " + StringUtil::utf8ToWstring(vf);
             cmd += L" " + StringUtil::utf8ToWstring(FfmpegCommandBuilder::getVideoCodecArgs(cfg.accelMode, cfg.hybridGpuChoice, cfg.outputFormat));
             cmd += L" " + StringUtil::utf8ToWstring(FfmpegCommandBuilder::getVideoPresetArgs(cfg.preset, cfg.accelMode, cfg.hybridGpuChoice, cfg.outputFormat));
             cmd += L" " + StringUtil::utf8ToWstring(FfmpegCommandBuilder::getVideoQualityArgs(cfg.crfValue, cfg.accelMode, cfg.hybridGpuChoice, cfg.outputFormat));

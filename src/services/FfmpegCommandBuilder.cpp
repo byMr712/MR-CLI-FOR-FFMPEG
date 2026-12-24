@@ -75,6 +75,16 @@ bool FfmpegCommandBuilder::finalizeTarget(const FFmpegTarget& ft, bool success, 
     std::wstring wTarget = core::StringUtil::utf8ToWstring(ft.targetPath);
 
     if (success && core::PathProvider::fileExists(ft.writePath)) {
+        // Extract cover from the original input BEFORE overwriting it in-place
+        std::string preExtractedCover;
+        if (!ft.coverEmbedded && coverService && saveCover && !ft.inputPath.empty() && core::PathProvider::fileExists(ft.inputPath)) {
+            fs::path outP = fs::u8path(ft.targetPath);
+            std::string tmpCover = outP.parent_path().u8string() + "\\.~mr_tmp_cover_" + outP.stem().u8string() + ".jpg";
+            if (coverService->extractCover(ft.inputPath, tmpCover)) {
+                preExtractedCover = tmpCover;
+            }
+        }
+
         DWORD targetAttrs = GetFileAttributesW(wTarget.c_str());
         if (targetAttrs != INVALID_FILE_ATTRIBUTES && (targetAttrs & FILE_ATTRIBUTE_READONLY)) {
             SetFileAttributesW(wTarget.c_str(), targetAttrs & ~FILE_ATTRIBUTE_READONLY);
@@ -134,11 +144,17 @@ bool FfmpegCommandBuilder::finalizeTarget(const FFmpegTarget& ft, bool success, 
             DWORD err = GetLastError();
             core::Console::print("\n[ERROR] Failed to replace target file (Win32 error code: " + std::to_string(err) + ")\n", core::ConsoleColor::RED);
             DeleteFileW(wTemp.c_str());
+            if (!preExtractedCover.empty()) {
+                std::error_code ec;
+                fs::remove(fs::u8path(preExtractedCover), ec);
+            }
             return false;
         }
 
-        if (!ft.coverEmbedded && coverService) {
-            coverService->processCover(ft.inputPath, ft.targetPath, saveCover);
+        if (!preExtractedCover.empty() && coverService) {
+            coverService->embedCoverIntoFile(ft.targetPath, preExtractedCover);
+            std::error_code ec;
+            fs::remove(fs::u8path(preExtractedCover), ec);
         }
         return core::PathProvider::fileExists(ft.targetPath);
     } else {

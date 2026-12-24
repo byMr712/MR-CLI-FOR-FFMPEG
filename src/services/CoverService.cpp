@@ -133,34 +133,37 @@ bool CoverService::extractCover(const std::string& sourcePath, const std::string
             wCmd += L" -loglevel quiet -nostats -dump_attachment:s:" + std::to_wstring(ci.streamIndex) + L" \"" + core::StringUtil::utf8ToWstring(outCoverPath) + L"\"";
             wCmd += L" -i \"" + core::StringUtil::utf8ToWstring(core::PathProvider::getSafeFFmpegPath(sourcePath)) + L"\" -y";
             (void)core::ProcessRunner::runCommand(core::StringUtil::wstringToUtf8(wCmd));
-            if (core::PathProvider::fileExists(outCoverPath) && fs::file_size(fs::u8path(outCoverPath)) > 0) return true;
+            std::error_code ec;
+            if (core::PathProvider::fileExists(outCoverPath) && fs::file_size(fs::u8path(outCoverPath), ec) > 0 && !ec) return true;
 
             std::wstring wCmd2 = L"\"" + core::StringUtil::utf8ToWstring(core::PathProvider::getSafeFFmpegPath(m_ffmpegPath)) + L"\"";
             wCmd2 += L" -loglevel quiet -nostats -i \"" + core::StringUtil::utf8ToWstring(core::PathProvider::getSafeFFmpegPath(sourcePath)) + L"\"";
             wCmd2 += L" -map 0:" + std::to_wstring(ci.streamIndex) + L" -c copy -y \"" + core::StringUtil::utf8ToWstring(outCoverPath) + L"\"";
-            (void)core::ProcessRunner::runCommand(core::StringUtil::wstringToUtf8(wCmd2));
-            if (core::PathProvider::fileExists(outCoverPath) && fs::file_size(fs::u8path(outCoverPath)) > 0) return true;
+            (void)core::ProcessRunner::execute(wCmd2);
+            if (core::PathProvider::fileExists(outCoverPath) && fs::file_size(fs::u8path(outCoverPath), ec) > 0 && !ec) return true;
         } else {
             std::wstring wCmd = L"\"" + core::StringUtil::utf8ToWstring(core::PathProvider::getSafeFFmpegPath(m_ffmpegPath)) + L"\"";
             wCmd += L" -loglevel quiet -nostats -i \"" + core::StringUtil::utf8ToWstring(core::PathProvider::getSafeFFmpegPath(sourcePath)) + L"\"";
             wCmd += L" -map 0:" + std::to_wstring(ci.streamIndex) + L" -vframes 1 -c:v copy -y \"" + core::StringUtil::utf8ToWstring(outCoverPath) + L"\"";
-            (void)core::ProcessRunner::runCommand(core::StringUtil::wstringToUtf8(wCmd));
-            if (core::PathProvider::fileExists(outCoverPath) && fs::file_size(fs::u8path(outCoverPath)) > 0) return true;
+            (void)core::ProcessRunner::execute(wCmd);
+            std::error_code ec;
+            if (core::PathProvider::fileExists(outCoverPath) && fs::file_size(fs::u8path(outCoverPath), ec) > 0 && !ec) return true;
         }
     }
 
     // Fallback: extract first frame as thumbnail / cover
+    std::error_code ec;
     std::wstring wCmd = L"\"" + core::StringUtil::utf8ToWstring(core::PathProvider::getSafeFFmpegPath(m_ffmpegPath)) + L"\"";
     wCmd += L" -loglevel quiet -nostats -ss 00:00:01 -i \"" + core::StringUtil::utf8ToWstring(core::PathProvider::getSafeFFmpegPath(sourcePath)) + L"\"";
     wCmd += L" -vframes 1 -q:v 2 -update 1 -y \"" + core::StringUtil::utf8ToWstring(outCoverPath) + L"\"";
-    (void)core::ProcessRunner::runCommand(core::StringUtil::wstringToUtf8(wCmd));
-    if (core::PathProvider::fileExists(outCoverPath) && fs::file_size(fs::u8path(outCoverPath)) > 0) return true;
+    (void)core::ProcessRunner::execute(wCmd);
+    if (core::PathProvider::fileExists(outCoverPath) && fs::file_size(fs::u8path(outCoverPath), ec) > 0 && !ec) return true;
 
     std::wstring wCmd0 = L"\"" + core::StringUtil::utf8ToWstring(core::PathProvider::getSafeFFmpegPath(m_ffmpegPath)) + L"\"";
     wCmd0 += L" -loglevel quiet -nostats -ss 00:00:00 -i \"" + core::StringUtil::utf8ToWstring(core::PathProvider::getSafeFFmpegPath(sourcePath)) + L"\"";
     wCmd0 += L" -vframes 1 -q:v 2 -update 1 -y \"" + core::StringUtil::utf8ToWstring(outCoverPath) + L"\"";
-    (void)core::ProcessRunner::runCommand(core::StringUtil::wstringToUtf8(wCmd0));
-    return core::PathProvider::fileExists(outCoverPath) && fs::file_size(fs::u8path(outCoverPath)) > 0;
+    (void)core::ProcessRunner::execute(wCmd0);
+    return core::PathProvider::fileExists(outCoverPath) && fs::file_size(fs::u8path(outCoverPath), ec) > 0 && !ec;
 }
 
 bool CoverService::buildCoverAttachArgs(const std::string& outputExt, const std::string& coverPath, std::wstring& argsOut) {
@@ -218,9 +221,10 @@ bool CoverService::embedCoverIntoFile(const std::string& videoPath, const std::s
     wCmd += attachArgs;
     wCmd += L" -c copy -y \"" + core::StringUtil::utf8ToWstring(tempOut) + L"\"";
 
-    (void)core::ProcessRunner::runCommand(core::StringUtil::wstringToUtf8(wCmd));
+    auto res = core::ProcessRunner::execute(wCmd);
 
-    if (core::PathProvider::fileExists(tempOut) && fs::file_size(fs::u8path(tempOut)) > 0) {
+    std::error_code ec;
+    if (res.success && core::PathProvider::fileExists(tempOut) && fs::file_size(fs::u8path(tempOut), ec) > 0 && !ec) {
         std::wstring wTemp = core::StringUtil::utf8ToWstring(tempOut);
         std::wstring wTarget = core::StringUtil::utf8ToWstring(videoPath);
         DWORD tAttrs = GetFileAttributesW(wTarget.c_str());
@@ -237,6 +241,8 @@ bool CoverService::embedCoverIntoFile(const std::string& videoPath, const std::s
         }
 
         DeleteFileW(wTemp.c_str());
+    } else if (core::PathProvider::fileExists(tempOut)) {
+        DeleteFileW(core::StringUtil::utf8ToWstring(tempOut).c_str());
     }
     return false;
 }

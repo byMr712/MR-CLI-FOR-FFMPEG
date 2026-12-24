@@ -283,7 +283,11 @@ void SettingsOperation::execute() {
             }
             case 12: {
                 vector<string> aopts = {"copy", "ask", "aac", "ac3", "eac3", "mp3", "opus", "flac"};
-                int asel = Menu::arrowSelect(TR("AUDIO CODEC PROMPT", "ЗАПРОС АУДИОКОДЕКА"), "", aopts, 0);
+                int curA = 0;
+                for (size_t k = 0; k < aopts.size(); ++k) {
+                    if (aopts[k] == cfg.audioCodec) { curA = static_cast<int>(k); break; }
+                }
+                int asel = Menu::arrowSelect(TR("AUDIO CODEC PROMPT", "ЗАПРОС АУДИОКОДЕКА"), "", aopts, curA);
                 if (asel >= 0) {
                     cfg.audioCodec = aopts[asel];
                     ctx.configService.saveConfig(cfg);
@@ -292,7 +296,11 @@ void SettingsOperation::execute() {
             }
             case 13: {
                 vector<string> sopts = {"ask", "convert", "burn", "drop"};
-                int ssel = Menu::arrowSelect(TR("SUBTITLE ACTION", "ДЕЙСТВИЕ С СУБТИТРАМИ"), "", sopts, 0);
+                int curS = 0;
+                for (size_t k = 0; k < sopts.size(); ++k) {
+                    if (sopts[k] == cfg.subtitleAction) { curS = static_cast<int>(k); break; }
+                }
+                int ssel = Menu::arrowSelect(TR("SUBTITLE ACTION", "ДЕЙСТВИЕ С СУБТИТРАМИ"), "", sopts, curS);
                 if (ssel >= 0) {
                     cfg.subtitleAction = sopts[ssel];
                     ctx.configService.saveConfig(cfg);

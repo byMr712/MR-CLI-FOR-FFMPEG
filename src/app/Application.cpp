@@ -36,7 +36,7 @@ bool Application::initialize() {
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
 
     Console::initConsole();
-    Console::setConsoleTitle(L"MR CLI FOR FFMPEG v1.2.3");
+    Console::setConsoleTitle(L"MR CLI FOR FFMPEG v1.2.4");
 
     // Base directories setup in User Documents
     wchar_t docPath[MAX_PATH];
@@ -129,7 +129,7 @@ char Application::showMainMenu() {
     while (true) {
         Console::clearScreen();
         Console::printColor("========================================", Console::Color::CYAN);
-        Console::printColor(" MR CLI FOR FFMPEG v1.2.3", Console::Color::CYAN);
+        Console::printColor(" MR CLI FOR FFMPEG v1.2.4", Console::Color::CYAN);
         Console::printColor("========================================", Console::Color::CYAN);
         Console::printColor("========================================", Console::Color::GREEN);
         Console::printColor(" FFMPEG:  " + string(ffmpegFound ? TR("[OK] installed", "[OK] установлен") : TR("[ERROR] not found", "[ОШИБКА] не найден")), ffmpegFound ? Console::Color::GREEN : Console::Color::RED);
@@ -194,6 +194,7 @@ int Application::run() {
 
         if (ch == 'l') {
             cfg.currentLang = (cfg.currentLang == Language::EN) ? Language::RU : Language::EN;
+            cfg.language = cfg.currentLang;
             LocalizationService::setLanguage(cfg.currentLang);
             m_context.configService.saveConfig(cfg);
             continue;

@@ -62,6 +62,7 @@ bool ConfigService::load() {
         else if (l.find("DELETE_ORIGINAL=") == 0) m_config.deleteOriginal = l.substr(16);
         else if (l.find("LANGUAGE=") == 0) {
             m_config.language = (l.substr(9) == "ru") ? domain::Language::Russian : domain::Language::English;
+            m_config.currentLang = m_config.language;
             LocalizationService::instance().setLanguage(m_config.language);
         }
         else if (l.find("SAVE_COVER=") == 0) m_config.saveCover = (l.substr(11) == "true");
@@ -93,6 +94,7 @@ bool ConfigService::save() {
     core::PathProvider::ensureDirExists(configPath);
     configPath += "mr-config.txt";
 
+    m_config.language = m_config.currentLang;
     std::ofstream f(configPath, std::ios::out | std::ios::binary);
     if (!f.is_open()) return false;
 
