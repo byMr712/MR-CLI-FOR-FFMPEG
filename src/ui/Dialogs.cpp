@@ -643,36 +643,41 @@ void Dialogs::handleOriginalDeletion(const std::string& srcPath, const std::stri
     }
 }
 
-int Dialogs::askBatchPauseAction(const std::string& fileLabel) {
+int Dialogs::askBatchPauseAction(const std::string& fileLabel, int doneCount, int totalCount, int failCount) {
     core::Console::flushInput();
-    std::cout << "\n";
-    core::Console::print("========================================", core::ConsoleColor::YELLOW);
-    core::Console::print(" " + services::tr("PAUSED - Batch Processing Interrupted", "ПАУЗА - Пакетная обработка прервана") + "\n", core::ConsoleColor::YELLOW);
-    core::Console::print("========================================\n", core::ConsoleColor::YELLOW);
-    std::cout << services::tr(" Current file: ", " Текущий файл: ") << fileLabel << "\n\n";
+    std::string desc = services::tr("Interrupted file: ", "Прерванный файл: ") + fileLabel;
+    if (doneCount >= 0 && totalCount > 0) {
+        int remaining = totalCount - doneCount;
+        if (remaining < 0) remaining = 0;
+        desc += "\n" + services::tr("Progress: ", "Прогресс: ") + std::to_string(doneCount) + "/" + std::to_string(totalCount);
+        if (failCount > 0) {
+            desc += " (" + services::tr("failed/skipped: ", "ошибок/пропущено: ") + std::to_string(failCount) + ")";
+        }
+        desc += "  |  " + services::tr("Remaining: ", "Осталось: ") + std::to_string(remaining);
+    }
+    desc += "\n\n" + services::tr("Choose what to do next:", "Выберите дальнейшее действие:");
 
     std::vector<std::string> pauseOpts = {
-        services::tr("Retry this video (run again)", "Повторить это видео (запустить снова)"),
-        services::tr("Skip this video (continue with next)", "Пропустить это видео (продолжить со следующего)"),
-        services::tr("Cancel entire batch (stop everything)", "Отменить весь пакет (остановить всё)")
+        services::tr("1. Retry this video (run again)", "1. Повторить текущее видео (запустить снова)"),
+        services::tr("2. Skip this video (continue with next)", "2. Пропустить и перейти к следующему"),
+        services::tr("3. Cancel entire batch (stop everything)", "3. Отменить всю пакетную обработку")
     };
     std::vector<std::string> pauseHints = {
-        services::tr("Re-runs processing of this video from the beginning.",
-                     "Запускает обработку этого видео заново с начала."),
-        services::tr("Leaves this video unprocessed, marks it skipped, and moves to the next.",
-                     "Оставляет это видео необработанным, помечает пропущенным и переходит к следующему."),
-        services::tr("Immediately stops all remaining batch processing and prints the summary.",
-                     "Немедленно прекращает обработку всех оставшихся файлов и выводит сводку.")
+        services::tr("Re-runs processing of the interrupted file(s) from the beginning.",
+                     "Запускает обработку прерванного файла(ов) заново с начала."),
+        services::tr("Leaves the interrupted file(s) unprocessed, marks them skipped, and moves to the next.",
+                     "Оставляет прерванный файл(ы) необработанным, помечает пропущенным и переходит к следующему."),
+        services::tr("Stops all remaining batch processing immediately and prints the summary.",
+                     "Немедленно останавливает оставшуюся обработку и выводит итоговую сводку.")
     };
     int pauseSel = Menu::arrowSelect(
-        services::tr("BATCH PAUSE", "ПАУЗА ПАКЕТА"),
-        services::tr("Batch was interrupted. Choose what to do next:",
-                     "Пакетная обработка прервана. Выберите дальнейшее действие:"),
+        services::tr("PAUSED - BATCH PROCESSING", "ПАУЗА - ПАКЕТНАЯ ОБРАБОТКА"),
+        desc,
         pauseOpts, 0, pauseHints, true);
 
     if (pauseSel == 0) return 3; // retry
     if (pauseSel == 1) return 1; // skip
-    return 2;                    // cancel
+    return 2;                    // cancel (also on ESC / 0)
 }
 
 } // namespace ui

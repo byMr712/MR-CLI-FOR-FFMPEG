@@ -48,7 +48,7 @@ public:
     static bool promptAudioCodecSettings(const domain::AppConfig& cfg, std::string& chosenCodec);
     static bool promptDeleteOriginal(bool isBatch, const std::string& deleteOriginalSetting, bool& outDelete);
     static void handleOriginalDeletion(const std::string& srcPath, const std::string& dstPath, bool isTemp, bool shouldDelete);
-    static int askBatchPauseAction(const std::string& fileLabel);
+    static int askBatchPauseAction(const std::string& fileLabel, int doneCount = -1, int totalCount = -1, int failCount = 0);
 };
 
 } // namespace ui

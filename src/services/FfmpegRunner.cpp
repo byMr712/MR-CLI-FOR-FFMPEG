@@ -175,7 +175,12 @@ bool FfmpegRunner::executeWithProgress(const std::wstring& cmdLine, double total
             }
         } else if (l.find("Error") != std::string::npos || l.find("error") != std::string::npos) {
             if (l.find("encoder") == std::string::npos &&
-                l.find("past duration") == std::string::npos) {
+                l.find("past duration") == std::string::npos &&
+                l.find("concealment") == std::string::npos &&
+                l.find("Input #") == std::string::npos &&
+                l.find("Output #") == std::string::npos &&
+                l.find("Stream #") == std::string::npos &&
+                l.find("title") == std::string::npos) {
                 if (progressActive) {
                     std::cout << std::endl;
                     progressActive = false;
@@ -185,6 +190,7 @@ bool FfmpegRunner::executeWithProgress(const std::wstring& cmdLine, double total
         }
     };
 
+    core::Console::flushInput();
     while (true) {
         if (core::Console::isEscapePressed()) {
             if (progressActive) {
@@ -193,6 +199,7 @@ bool FfmpegRunner::executeWithProgress(const std::wstring& cmdLine, double total
             }
             outEscaped = true;
             TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 5000);
             break;
         }
 

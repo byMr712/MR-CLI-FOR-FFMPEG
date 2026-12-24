@@ -148,9 +148,9 @@ bool Console::isEscapePressed() noexcept {
     if (hIn != INVALID_HANDLE_VALUE && hIn != NULL) {
         DWORD numEvents = 0;
         if (GetNumberOfConsoleInputEvents(hIn, &numEvents) && numEvents > 0) {
-            INPUT_RECORD records[32];
+            INPUT_RECORD records[64];
             DWORD eventsRead = 0;
-            if (PeekConsoleInputW(hIn, records, 32, &eventsRead) && eventsRead > 0) {
+            if (PeekConsoleInputW(hIn, records, 64, &eventsRead) && eventsRead > 0) {
                 for (DWORD i = 0; i < eventsRead; ++i) {
                     if (records[i].EventType == KEY_EVENT && records[i].Event.KeyEvent.bKeyDown) {
                         if (records[i].Event.KeyEvent.wVirtualKeyCode == VK_ESCAPE) {

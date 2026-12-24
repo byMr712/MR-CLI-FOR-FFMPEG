@@ -66,7 +66,7 @@ HardwareInfo GpuDetector::detect(const std::string& ffprobePath) {
     }
 
     if (!ffprobePath.empty()) {
-        std::string output = core::ProcessRunner::runCommand("\"" + ffprobePath + "\" -hide_banner -encoders 2>&1");
+        std::string output = core::ProcessRunner::runCommand("\"" + ffprobePath + "\" -hide_banner -encoders");
         bool hasNvenc = (output.find("h264_nvenc") != std::string::npos) || (output.find("hevc_nvenc") != std::string::npos);
         bool hasAmf = (output.find("h264_amf") != std::string::npos) || (output.find("hevc_amf") != std::string::npos);
         bool hasQsv = (output.find("h264_qsv") != std::string::npos) || (output.find("hevc_qsv") != std::string::npos);
@@ -174,7 +174,7 @@ std::string GpuDetector::getAccelerationHardwareInfo(domain::AccelMode mode, dom
 
     switch (mode) {
         case domain::AccelMode::CpuOnly:
-            return "[" + cpuName + "]\n " + cpuName;
+            return "[CPU]\n " + cpuName;
         case domain::AccelMode::CpuDecGpuEnc:
             resolveGpu();
             return "[CPU+GPU(" + gpuTag + ")]\n " + cpuName + " + " + gpuName;

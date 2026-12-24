@@ -218,11 +218,12 @@ bool PairProcessingService::executePair(domain::PairJob& a, domain::PairJob& b, 
     renderStatus(a, b);
     lastRenderTime = GetTickCount64();
 
+    core::Console::flushInput();
     while (a.running || b.running) {
         if (core::Console::isEscapePressed()) {
             outEscaped = true;
-            if (a.running) TerminateProcess(a.pi.hProcess, 1);
-            if (b.running) TerminateProcess(b.pi.hProcess, 1);
+            if (a.running) { TerminateProcess(a.pi.hProcess, 1); WaitForSingleObject(a.pi.hProcess, 5000); }
+            if (b.running) { TerminateProcess(b.pi.hProcess, 1); WaitForSingleObject(b.pi.hProcess, 5000); }
             break;
         }
 

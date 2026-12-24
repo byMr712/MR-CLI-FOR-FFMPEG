@@ -159,10 +159,11 @@ void BatchAudioOperation::execute() {
         bool ok = FfmpegRunner::executeWithProgress(cmd, duration, escaped);
 
         if (escaped) {
-            int pauseAct = Dialogs::askBatchPauseAction(fileName);
+            FfmpegCommandBuilder::finalizeTarget(ft, false);
+            int pauseAct = Dialogs::askBatchPauseAction(fileName, success + fail, static_cast<int>(files.size()), fail);
             if (pauseAct == 2) {
-                FfmpegCommandBuilder::finalizeTarget(ft, false);
                 Console::printColor(TR("[INFO] Batch cancelled by user.", "[ИНФО] Пакетная обработка отменена пользователем."), Console::Color::YELLOW);
+                fail += static_cast<int>(files.size() - i);
                 break;
             } else if (pauseAct == 3) {
                 i--;
@@ -170,7 +171,6 @@ void BatchAudioOperation::execute() {
             } else {
                 skippedFiles.push_back(inPath);
                 fail++;
-                FfmpegCommandBuilder::finalizeTarget(ft, false);
                 continue;
             }
         }

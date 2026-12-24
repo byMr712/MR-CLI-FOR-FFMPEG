@@ -197,7 +197,8 @@ void BatchVideoOperation::execute() {
             bool active = false;
         };
 
-        bool canConvey = cfg.parallelBatch && (i + 1 < files.size()) && canAutoProcess(inPath) && canAutoProcess(files[i + 1]);
+        bool canConvey = cfg.parallelBatch && (forceMode == -1) && (forceSubAction == -1) && forcedFormat.empty() &&
+                         (i + 1 < files.size()) && canAutoProcess(inPath) && canAutoProcess(files[i + 1]);
 
         if (canConvey) {
             PairProcessingService::printVerdict(true, true, true);
@@ -233,12 +234,13 @@ void BatchVideoOperation::execute() {
                 lastRenderTime = GetTickCount64();
 
                 bool conveyorEscaped = false;
+                Console::flushInput();
 
                 while (slot1.active || slot2.active) {
                     if (Console::isEscapePressed()) {
                         conveyorEscaped = true;
-                        if (slot1.active && slot1.job.running) TerminateProcess(slot1.job.pi.hProcess, 1);
-                        if (slot2.active && slot2.job.running) TerminateProcess(slot2.job.pi.hProcess, 1);
+                        if (slot1.active && slot1.job.running) { TerminateProcess(slot1.job.pi.hProcess, 1); WaitForSingleObject(slot1.job.pi.hProcess, 5000); }
+                        if (slot2.active && slot2.job.running) { TerminateProcess(slot2.job.pi.hProcess, 1); WaitForSingleObject(slot2.job.pi.hProcess, 5000); }
                         break;
                     }
 
@@ -248,18 +250,20 @@ void BatchVideoOperation::execute() {
                     // Check slot 1 completion
                     if (slot1.active && PairProcessingService::tryFinishJob(slot1.job)) {
                         bool ok1 = (slot1.job.exitCode == 0);
+                        string donePath1 = slot1.inPath;
                         FfmpegCommandBuilder::finalizeTarget(slot1.target, ok1, &ctx.coverService, cfg.saveCover);
                         PairProcessingService::releaseJob(slot1.job);
                         slot1.active = false;
+                        slot1.inPath.clear();
 
                         PairProcessingService::clearRenderedLines();
                         if (ok1) {
                             success++;
-                            Dialogs::handleOriginalDeletion(slot1.inPath, slot1.target.targetPath, slot1.target.isTemp, deleteOrig);
-                            Console::printColor(TR("[OK] Processed: ", "[OK] Обработан: ") + fs::u8path(slot1.inPath).filename().u8string(), Console::Color::GREEN);
+                            Dialogs::handleOriginalDeletion(donePath1, slot1.target.targetPath, slot1.target.isTemp, deleteOrig);
+                            Console::printColor(TR("[OK] Processed: ", "[OK] Обработан: ") + fs::u8path(donePath1).filename().u8string(), Console::Color::GREEN);
                         } else {
                             fail++;
-                            Console::printColor(TR("[ERROR] Failed: ", "[ОШИБКА] Ошибка: ") + fs::u8path(slot1.inPath).filename().u8string(), Console::Color::RED);
+                            Console::printColor(TR("[ERROR] Failed: ", "[ОШИБКА] Ошибка: ") + fs::u8path(donePath1).filename().u8string(), Console::Color::RED);
                         }
 
                         if (nextFileIdx < files.size() && canAutoProcess(files[nextFileIdx])) {
@@ -279,6 +283,7 @@ void BatchVideoOperation::execute() {
                                 Console::printColor("----------------------------------------", Console::Color::CYAN);
                             } else {
                                 FfmpegCommandBuilder::finalizeTarget(slot1.target, false);
+                                slot1.inPath.clear();
                                 fail++;
                             }
                         }
@@ -287,18 +292,20 @@ void BatchVideoOperation::execute() {
                     // Check slot 2 completion
                     if (slot2.active && PairProcessingService::tryFinishJob(slot2.job)) {
                         bool ok2 = (slot2.job.exitCode == 0);
+                        string donePath2 = slot2.inPath;
                         FfmpegCommandBuilder::finalizeTarget(slot2.target, ok2, &ctx.coverService, cfg.saveCover);
                         PairProcessingService::releaseJob(slot2.job);
                         slot2.active = false;
+                        slot2.inPath.clear();
 
                         PairProcessingService::clearRenderedLines();
                         if (ok2) {
                             success++;
-                            Dialogs::handleOriginalDeletion(slot2.inPath, slot2.target.targetPath, slot2.target.isTemp, deleteOrig);
-                            Console::printColor(TR("[OK] Processed: ", "[OK] Обработан: ") + fs::u8path(slot2.inPath).filename().u8string(), Console::Color::GREEN);
+                            Dialogs::handleOriginalDeletion(donePath2, slot2.target.targetPath, slot2.target.isTemp, deleteOrig);
+                            Console::printColor(TR("[OK] Processed: ", "[OK] Обработан: ") + fs::u8path(donePath2).filename().u8string(), Console::Color::GREEN);
                         } else {
                             fail++;
-                            Console::printColor(TR("[ERROR] Failed: ", "[ОШИБКА] Ошибка: ") + fs::u8path(slot2.inPath).filename().u8string(), Console::Color::RED);
+                            Console::printColor(TR("[ERROR] Failed: ", "[ОШИБКА] Ошибка: ") + fs::u8path(donePath2).filename().u8string(), Console::Color::RED);
                         }
 
                         if (nextFileIdx < files.size() && canAutoProcess(files[nextFileIdx])) {
@@ -318,6 +325,7 @@ void BatchVideoOperation::execute() {
                                 Console::printColor("----------------------------------------", Console::Color::CYAN);
                             } else {
                                 FfmpegCommandBuilder::finalizeTarget(slot2.target, false);
+                                slot2.inPath.clear();
                                 fail++;
                             }
                         }
@@ -353,10 +361,11 @@ void BatchVideoOperation::execute() {
                     } else {
                         pairLabel = fs::u8path(slot2.inPath).filename().u8string();
                     }
-                    int pauseAct = Dialogs::askBatchPauseAction(pairLabel);
+                    int pauseAct = Dialogs::askBatchPauseAction(pairLabel, success + fail, static_cast<int>(files.size()), fail);
                     if (pauseAct == 2) {
                         Console::printColor(TR("[INFO] Batch cancelled by user.", "[ИНФО] Пакетная обработка отменена пользователем."), Console::Color::YELLOW);
-                        fail += static_cast<int>(files.size() - i);
+                        int activeCount = (!slot1.inPath.empty() ? 1 : 0) + (!slot2.inPath.empty() ? 1 : 0);
+                        fail += activeCount + static_cast<int>(files.size() - nextFileIdx);
                         break;
                     } else if (pauseAct == 3) {
                         size_t restartIdx = nextFileIdx;
@@ -511,17 +520,17 @@ void BatchVideoOperation::execute() {
         bool ok = FfmpegRunner::executeWithProgress(cmd, duration, escaped);
 
         if (escaped) {
-            int pauseAct = Dialogs::askBatchPauseAction(fileName);
+            FfmpegCommandBuilder::finalizeTarget(ft, false);
+            int pauseAct = Dialogs::askBatchPauseAction(fileName, success + fail, static_cast<int>(files.size()), fail);
             if (pauseAct == 2) {
-                FfmpegCommandBuilder::finalizeTarget(ft, false);
                 Console::printColor(TR("[INFO] Batch cancelled by user.", "[ИНФО] Пакетная обработка отменена пользователем."), Console::Color::YELLOW);
+                fail += static_cast<int>(files.size() - i);
                 break;
             } else if (pauseAct == 3) {
                 continue;
             } else {
                 skippedFiles.push_back(inPath);
                 fail++;
-                FfmpegCommandBuilder::finalizeTarget(ft, false);
                 i++;
                 continue;
             }

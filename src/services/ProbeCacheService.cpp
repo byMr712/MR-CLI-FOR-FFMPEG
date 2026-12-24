@@ -63,10 +63,17 @@ bool ProbeCacheService::get(const std::string& cmd, std::string& outResult) {
 
 void ProbeCacheService::put(const std::string& cmd, const std::string& output) {
     if (!commandRunsFfprobe(cmd)) return;
+    std::string key = buildKey(cmd);
+    for (auto& item : m_cache) {
+        if (item.first == key) {
+            item.second = output;
+            return;
+        }
+    }
     if (m_cache.size() >= m_cacheLimit) {
         m_cache.erase(m_cache.begin());
     }
-    m_cache.emplace_back(buildKey(cmd), output);
+    m_cache.emplace_back(std::move(key), output);
 }
 
 void ProbeCacheService::clear() {

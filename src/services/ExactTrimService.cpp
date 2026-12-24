@@ -52,7 +52,7 @@ std::string ExactTrimService::exactAudioEncoderOpts(const std::string& audioCode
         bitrate = std::to_string(kbps) + "k";
     }
 
-    if (ac.compare(0, 4, "pcm_") == 0)      { if (descOut) *descOut = ac + " (PCM, без пережатия)";                          return ac; }
+    if (ac.compare(0, 4, "pcm_") == 0)      { if (descOut) *descOut = ac + tr(" (PCM, lossless)", " (PCM, без пережатия)");       return ac; }
     else if (ac == "aac")                    { if (descOut) *descOut = "AAC " + bitrate;                                       return "aac -b:a " + bitrate; }
     else if (ac == "ac3")                    { if (descOut) *descOut = "AC3 " + bitrate;                                       return "ac3 -b:a " + bitrate; }
     else if (ac == "eac3")                   { if (descOut) *descOut = "E-AC3 " + bitrate;                                      return "eac3 -b:a " + bitrate; }
